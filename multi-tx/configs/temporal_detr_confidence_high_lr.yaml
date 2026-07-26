@@ -1,0 +1,60 @@
+epochs: 300
+batch_size: 256              # Increase from 128 → more stable gradients
+learning_rate: 0.001         # 2x increase from 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiTxWithConfidence
+normalization_factor: 1
+lr_scheduler: "cosine"
+eta_min: 1e-5               # Add minimum LR for cosine annealing
+gradient_clip_norm: 1.0     # Explicit gradient clipping (make sure enabled)
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.healpix_multi_tx_dataset.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_mixture_train_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: True
+    normalize: True
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_old_team_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: False
+    normalize: True
+
+model:
+  class: models.TemporalDETRHEALPixWithConfidence
+  args:
+    nside: 8
+    time_bins: 20
+    max_tx: 4                    # predicts up to 4 transmitters (2, 3, or 4 actual)
+    hidden_dim: 256
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_to_sphere: true    # normalize xyz to unit sphere, leave confidence raw
+
+loss:
+  class: losses.ConfidenceChamferLoss
+  args:
+    normalization_factor: ${normalization_factor}
+    zero_threshold: 1e-6
+    confidence_weight: 0.1              # REDUCE from 1.0 → let Chamfer loss dominate
+    false_positive_weight: 1.0          # REDUCE from 2.0 → less aggressive
+
+tester:
+  class: testers.DynamicTransmitterTesterWithConfidence
+  args:
+    normalization_factor: ${normalization_factor}
+    zero_threshold: 1e-6
+    confidence_threshold: 0.5           # sigmoid(logit) > 0.5 = transmitter exists

@@ -1,0 +1,64 @@
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiTxWithSinkhorn
+normalization_factor: 1
+lr_scheduler: "cosine"
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.healpix_multi_tx_dataset.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_mixture_train_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: True                    # Re-enable augmentation for better generalization
+    normalize: True
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_old_team_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: False
+    normalize: True
+
+model:
+  class: models.TemporalDETRHEALPixWithConfidence
+  args:
+    nside: 8
+    time_bins: 20
+    max_tx: 4                    # predicts up to 4 transmitters (2, 3, or 4 actual)
+    hidden_dim: 512
+    num_decoder_layers: 4
+    nhead: 8
+    dropout: 0.1
+    normalize_to_sphere: False    # normalize xyz to unit sphere, leave confidence raw
+
+loss:
+  class: losses.SinkhornConfidenceLoss
+  args:
+    p: 2                                      # Euclidean distance
+    eps: 0.01                                 # Entropy regularization (try 0.001-0.1)
+    max_iters: 100                            # Sinkhorn iterations
+    stop_thresh: 1e-5
+    symmetric: true                           # Bidirectional matching like Chamfer
+    normalization_factor: ${normalization_factor}
+    zero_threshold: 1e-6                      # Detect padding in targets
+    confidence_weight: 1.0                    # Balance confidence loss vs Sinkhorn loss
+    false_positive_weight: 2.0                # Heavy penalty for spurious predictions
+    verbose: false
+
+tester:
+  class: testers.DynamicTransmitterTesterWithConfidence
+  args:
+    normalization_factor: ${normalization_factor}
+    zero_threshold: 1e-6
+    confidence_threshold: 0.5           # sigmoid(logit) > 0.5 = transmitter exists

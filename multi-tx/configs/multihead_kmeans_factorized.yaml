@@ -1,0 +1,98 @@
+# Factorized Multi-Head Configuration
+# Separate prediction of directions and distances (like center-distance models)
+
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiHeadKMeansFactorized
+normalization_factor: 1
+lr_scheduler: "plateau"
+dropout: 0.1
+nside: 8
+
+# Dataset: Load directions and distances
+train_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_uniform_train_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/uniform_train/dataset_complete_v2.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: True
+    normalize: True
+    return_targets:
+      tx_directions: True       # Ground truth unit vectors
+      tx_distances: True        # Ground truth distances
+      kmeans_directions: True   # K-means auxiliary supervision
+      hit_counts: True          # Hit count auxiliary supervision
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_old_team_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/uniform_train/dataset_complete_v2.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+    return_targets:
+      tx_directions: True
+      tx_distances: True
+      kmeans_directions: True
+      hit_counts: True
+
+# Model: Factorized prediction (direction + distance)
+model:
+  class: models.TemporalDETRHEALPixMultiHead
+  args:
+    nside: 8
+    time_bins: 20
+    num_queries: 2
+    hidden_dim: 256
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_directions: True
+    prediction_heads:
+      tx_directions: True       # Predict unit vectors
+      tx_distances: True        # Predict scalar distances
+      kmeans_directions: True   # Auxiliary: K-means cluster centers
+      hit_counts: True          # Auxiliary: hit counts
+      tx_positions: False       # Don't predict full positions directly
+
+# Loss: Separate losses for directions and distances
+loss:
+  class: losses.MultiHeadLoss
+  args:
+    normalization_factor: ${normalization_factor}
+    use_matching: True
+    matching_key: "tx_directions"  # Match based on directions (primary prediction)
+    position_loss_type: "euclidean"
+    direction_loss_type: "cosine"
+    distance_loss_type: "mse"
+    loss_weights:
+      tx_directions: 1.0        # Primary: angular error
+      tx_distances: 1.0         # Primary: distance error
+      kmeans_directions: 0.3    # Auxiliary: K-means guidance
+      hit_counts: 0.1           # Auxiliary: hit count guidance
+      tx_positions: 0.0         # Not used
+
+# Tester: Evaluate factorized predictions
+tester:
+  class: testers.MultiHeadTester
+  args:
+    normalization_factor: ${normalization_factor}
+    num_queries: 2
+    evaluate_heads:
+      tx_directions: True
+      tx_distances: True
+      kmeans_directions: True
+      hit_counts: True
+      tx_positions: False
+
+# Note: To reconstruct 3D positions from predictions:
+# positions = predictions['tx_directions'] * predictions['tx_distances'].unsqueeze(-1)
+# where tx_directions is [B, num_queries, 3] and tx_distances is [B, num_queries]

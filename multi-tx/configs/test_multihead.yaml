@@ -1,0 +1,58 @@
+# WandB path to your TRAINED model run
+wandb_path: "efemantaroglu-bo-azi-i-niversitesi/MultiHeadKMeansFull/runs/divxcg86" 
+project_name: "MultiHeadTest"
+test_name: "fixed_dataset_test"
+batch_size: 128
+
+# Dataset Configuration - FIXED
+# Ensure healpix_path (Input) and kmeans_path (Target) match!
+test_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    # Option A: Test on "Old Team" data (Inputs matched with Old Team Targets)
+    # healpix_path: /comp04-storage/efe-mantaroglu/nested_old_team_2tx_8
+    # kmeans_path: /comp04-storage/efe-mantaroglu/dataset_old_team_test.h5  <-- CHECK THIS PATH EXISTS
+    
+    # Option B: Test on "Uniform" data (Inputs matched with Uniform Targets)
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_uniform_test_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/dataset_uniform_test.h5
+    
+    normalization_factor: 1
+    surface: False
+    augment: False
+    normalize: True
+    # Ensure we ask for all targets the model expects
+    return_targets:
+      kmeans_directions: True
+      hit_counts: True
+      tx_positions: True
+      tx_directions: True
+      tx_distances: True
+
+# Tester Configuration
+tester:
+  class: testers.MultiHeadTester
+  args:
+    normalization_factor: 1
+    num_queries: 2
+    evaluate_heads:
+      tx_positions: True
+      tx_directions: True
+      tx_distances: True
+      kmeans_directions: True
+      hit_counts: True
+
+# Loss required for tester to compute loss metrics
+loss:
+  class: losses.MultiHeadLoss
+  args:
+    normalization_factor: 1
+    use_matching: True
+    matching_key: "tx_positions"
+    position_loss_type: "euclidean"
+    loss_weights:
+      tx_positions: 1.0
+      tx_directions: 0.5
+      tx_distances: 0.3
+      kmeans_directions: 0.2
+      hit_counts: 0.1

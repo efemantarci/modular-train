@@ -1,0 +1,62 @@
+# Configuration for Sinkhorn Matching Loss
+# Combines differentiable Sinkhorn matching with MSE on matched points
+
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiTxSinkhornMatching
+normalization_factor: 1
+lr_scheduler: "cosine"
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_mixture_train_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: True
+    normalize: True
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_old_team_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: False
+    normalize: True
+
+model:
+  class: models.TemporalDETRHEALPix
+  args:
+    nside: 8
+    time_bins: 20
+    hidden_dim: 512
+    num_decoder_layers: 4
+    nhead: 8
+    dropout: 0.1
+
+# Sinkhorn Matching Loss: uses Sinkhorn for matching + secondary loss
+# Combines differentiable optimal transport with task-specific loss functions
+loss:
+  class: losses.SinkhornMatchingLoss
+  args:
+    p: 2                                # Cost exponent (2 for Euclidean distance)
+    eps: 0.01                           # Entropy regularization strength
+    max_iters: 100                      # Maximum Sinkhorn iterations
+    stop_thresh: 1.0e-5                 # Convergence threshold
+    loss_fn: 'distance'                 # Secondary loss: 'mse', 'l1', 'distance'
+    normalization_factor: ${normalization_factor}
+    verbose: False
+
+tester:
+  class: testers.HEALPixTesterWithIndexes
+  args:
+    normalization_factor: ${normalization_factor}

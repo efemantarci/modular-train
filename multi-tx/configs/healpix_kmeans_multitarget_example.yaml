@@ -1,0 +1,75 @@
+# ADVANCED EXAMPLE: Multi-target prediction
+# NOTE: This requires a model with multiple output heads (not yet implemented)
+# This config shows how to configure the dataset to return multiple targets
+
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: TwoTxKMeansMulti
+normalization_factor: 1
+lr_scheduler: "plateau"
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_uniform_train_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/uniform_train/dataset_complete_v2.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: True
+    normalize: True
+    return_targets:
+      kmeans_directions: True   # (2, 3) -> Normalized K-means cluster centers
+      hit_counts: True          # (2,) -> Hit counts per transmitter
+      tx_positions: True        # (2, 3) -> Ground truth 3D positions
+      tx_directions: True       # (2, 3) -> Ground truth unit vectors
+      tx_distances: True        # (2,) -> Ground truth distances
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_old_team_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/uniform_train/dataset_complete_v2.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+    return_targets:
+      kmeans_directions: True
+      hit_counts: True
+      tx_positions: True
+      tx_directions: True
+      tx_distances: True
+
+# NOTE: You would need to create a new model class with multiple heads
+# Example architecture:
+#   - Shared encoder (HEALPix processing + transformer)
+#   - Separate decoder heads for each target type:
+#       1. Position head (num_queries * 3)
+#       2. Direction head (num_queries * 3)
+#       3. Distance head (num_queries * 1)
+#       4. Hit count head (num_queries * 1)
+
+model:
+  class: models.TemporalDETRHEALPix  # Replace with multi-head model
+  args:
+    nside: 8
+    time_bins: 20
+    num_queries: 2
+    values_per_query: 3
+    hidden_dim: 256
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_to_sphere: false
+
+loss:
+  class: losses.ChamferLoss  # You'll need a multi-target loss that combines losses from all heads
+
+tester:
+  class: testers.HEALPixTesterWithIndexes  # May need a custom tester for multi-target evaluation

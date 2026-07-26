@@ -1,0 +1,103 @@
+# Multi-Head DETR Configuration
+# Predicts multiple targets simultaneously using shared encoder + multiple prediction heads
+
+# Target configuration (change these to enable/disable prediction heads globally)
+kmeans_directions: False
+hit_counts: False
+tx_positions: True
+tx_directions: True
+tx_distances: True
+
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiHeadKMeansFull
+normalization_factor: 1
+lr_scheduler: "plateau"
+dropout: 0.1
+nside: 8
+
+# Dataset: K-means + HEALPix combined dataset
+train_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_uniform_train_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/dataset_uniform_train.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: True
+    normalize: True
+    return_targets:
+      kmeans_directions: ${kmeans_directions}
+      hit_counts: ${hit_counts}
+      tx_positions: ${tx_positions}
+      tx_directions: ${tx_directions}
+      tx_distances: ${tx_distances}
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_old_team_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/dataset_uniform_test.h5 
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+    return_targets:
+      kmeans_directions: ${kmeans_directions}
+      hit_counts: ${hit_counts}
+      tx_positions: ${tx_positions}
+      tx_directions: ${tx_directions}
+      tx_distances: ${tx_distances}
+
+# Model: Multi-head DETR with all prediction heads enabled
+model:
+  class: models.TemporalDETRHEALPixMultiHead
+  args:
+    nside: 8
+    time_bins: 20
+    num_queries: 2
+    hidden_dim: 256
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_directions: True  # L2-normalize directional outputs
+    prediction_heads:
+      tx_positions: ${tx_positions}        # 3D Cartesian coordinates
+      tx_directions: ${tx_directions}       # Unit vectors (ground truth)
+      tx_distances: ${tx_distances}        # Scalar distances
+      kmeans_directions: ${kmeans_directions}   # K-means cluster centers
+      hit_counts: ${hit_counts}          # Hit counts per transmitter
+
+# Loss: Multi-head loss with configurable weights
+loss:
+  class: losses.MultiHeadLoss
+  args:
+    normalization_factor: ${normalization_factor}
+    use_matching: True
+    matching_key: "tx_positions"     # Perform matching based on positions
+    position_loss_type: "euclidean"  # Options: 'mse', 'l1', 'euclidean'
+    direction_loss_type: "cosine"    # Options: 'cosine', 'mse'
+    distance_loss_type: "mse"        # Options: 'mse', 'l1'
+    loss_weights:
+      tx_positions: 1.0        # Primary target: 3D positions
+      tx_directions: 0.5       # Auxiliary: directional supervision
+      tx_distances: 0.3        # Auxiliary: distance supervision
+      kmeans_directions: 0.2   # Auxiliary: K-means cluster centers
+      hit_counts: 0.1          # Auxiliary: hit count supervision
+
+# Tester: Multi-head evaluation
+tester:
+  class: testers.MultiHeadTester
+  args:
+    normalization_factor: ${normalization_factor}
+    num_queries: 2
+    evaluate_heads:
+      tx_positions: ${tx_positions}
+      tx_directions: ${tx_directions}
+      tx_distances: ${tx_distances}
+      kmeans_directions: ${kmeans_directions}
+      hit_counts: ${hit_counts}

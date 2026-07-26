@@ -1,0 +1,92 @@
+# Simplified Multi-Head Configuration
+# Focus on position prediction with auxiliary K-means and hit count supervision
+
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiHeadKMeansSimple
+normalization_factor: 1
+lr_scheduler: "plateau"
+dropout: 0.1
+nside: 8
+
+# Dataset: Only load necessary targets
+train_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_uniform_train_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/uniform_train/dataset_complete_v2.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: True
+    normalize: True
+    return_targets:
+      kmeans_directions: True   # Auxiliary supervision from K-means
+      hit_counts: True          # Auxiliary supervision from hit counts
+      tx_positions: True        # Primary target
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixKMeansDataset
+  args:
+    healpix_path: /comp04-storage/efe-mantaroglu/nested_old_team_2tx_8
+    kmeans_path: /comp04-storage/efe-mantaroglu/uniform_train/dataset_complete_v2.h5
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+    return_targets:
+      kmeans_directions: True
+      hit_counts: True
+      tx_positions: True
+
+# Model: Only enable relevant prediction heads
+model:
+  class: models.TemporalDETRHEALPixMultiHead
+  args:
+    nside: 8
+    time_bins: 20
+    num_queries: 2
+    hidden_dim: 256
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_directions: True
+    prediction_heads:
+      tx_positions: True        # Main output
+      kmeans_directions: True   # Auxiliary output
+      hit_counts: True          # Auxiliary output
+      tx_directions: False      # Disabled
+      tx_distances: False       # Disabled
+
+# Loss: Weighted combination focusing on positions
+loss:
+  class: losses.MultiHeadLoss
+  args:
+    normalization_factor: ${normalization_factor}
+    use_matching: True
+    matching_key: "tx_positions"  # Perform matching based on positions
+    position_loss_type: "euclidean"
+    direction_loss_type: "cosine"
+    distance_loss_type: "mse"
+    loss_weights:
+      tx_positions: 1.0         # Primary loss
+      kmeans_directions: 0.3    # Auxiliary: guide with K-means
+      hit_counts: 0.1           # Auxiliary: guide with hit counts
+      tx_directions: 0.0        # Not used
+      tx_distances: 0.0         # Not used
+
+# Tester: Evaluate relevant heads
+tester:
+  class: testers.MultiHeadTester
+  args:
+    normalization_factor: ${normalization_factor}
+    num_queries: 2
+    evaluate_heads:
+      tx_positions: True
+      kmeans_directions: True
+      hit_counts: True
+      tx_directions: False
+      tx_distances: False

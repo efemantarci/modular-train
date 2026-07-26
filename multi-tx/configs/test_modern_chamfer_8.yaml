@@ -1,0 +1,46 @@
+wandb_path: "https://wandb.ai/efemantaroglu-bo-azi-i-niversitesi/TwoTxDirect/runs/mrznopr2"  # Fill in your WandB run URL here
+project_name: TwoTxDirectTest
+test_name: modern_chamfer_8_test
+batch_size: 256
+time_bins: 20
+normalization_factor: 10
+
+train_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/soft_uniform_train_8
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+    max_tx: 2
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/old_team_soft_two_tx
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+    max_tx: 2
+
+model:
+  class: models.SphericalTemporalDETR
+  args:
+    input_nside: 8
+    target_nside: 4
+    time_bins: 20
+    num_queries: 2
+    values_per_query: 3
+    hidden_dim: 64
+    num_decoder_layers: 2
+    nhead: 4
+    dropout: 0.1
+    normalize_to_sphere: false
+
+loss:
+  class: losses.ChamferLoss
+
+tester:
+  class: testers.HEALPixTesterWithIndexes

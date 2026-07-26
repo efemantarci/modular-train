@@ -1,0 +1,54 @@
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 20
+time_bins: 20
+project_name: ThreeTxDirect
+normalization_factor: 1
+lr_scheduler: "cosine"
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_uniform_train_3tx_8
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_old_team_3tx_8
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    normalize: True
+
+model:
+  class: models.TemporalDETRHEALPix
+  args:
+    nside: 8
+    time_bins: 20
+    num_queries: 3           # number of transmitters
+    values_per_query: 3      # x, y, z
+    hidden_dim: 256          # increased from 64 for better capacity
+    num_decoder_layers: 2    # DETR decoder depth
+    nhead: 8                 # increased from 4 to match hidden_dim
+    dropout: 0.1
+    normalize_to_sphere: false
+
+loss:
+  class: losses.SinkhornChamferLossFlexible
+  args:
+    p: 2                          # Euclidean distance (L2 norm)
+    eps: 0.01                     # Entropy regularization (smaller = closer to true OT, slower)
+    max_iters: 100                # Maximum Sinkhorn iterations
+    stop_thresh: 1e-5             # Convergence threshold
+    normalization_factor: ${normalization_factor}
+
+tester:
+  class: testers.HEALPixTesterWithIndexes

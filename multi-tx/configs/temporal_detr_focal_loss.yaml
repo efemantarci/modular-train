@@ -1,0 +1,59 @@
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiTxWithClass
+normalization_factor: 1
+lr_scheduler: "cosine"
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_mixture_train_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: True
+    normalize: True
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_old_team_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: False
+    normalize: True
+
+model:
+  class: models.TemporalDETRHEALPixWithClass
+  args:
+    nside: 8
+    time_bins: 20
+    max_tx: 4                    # predicts up to 4 transmitters (2, 3, or 4 actual)
+    hidden_dim: 256
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_to_sphere: False    # normalize xyz to unit sphere, leave class logit raw
+
+loss:
+  class: losses.DETRClassChamferLoss
+  args:
+    normalization_factor: ${normalization_factor}
+    zero_threshold: 1e-6
+    focal_alpha: 0.25                # weighting of positive class in focal loss
+    focal_gamma: 2.0                 # focusing parameter in focal loss
+    class_weight: 1.0                # balance class loss vs chamfer loss
+
+tester:
+  class: testers.DynamicTransmitterTesterWithClass
+  args:
+    normalization_factor: ${normalization_factor}
+    zero_threshold: 1e-6
+    class_threshold: 0.0             # class_logit > 0 = transmitter exists (sigmoid-agnostic)

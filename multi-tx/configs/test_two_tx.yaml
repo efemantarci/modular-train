@@ -1,0 +1,26 @@
+wandb_path: https://wandb.ai/efemantaroglu-bo-azi-i-niversitesi/TwoTxSurface/runs/6p2k2n1j
+project_name: TwoTxTest
+time_bins: 20
+batch_size: 256
+nside: 32
+test_name: healpix_surface_test
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixDataset
+  args:
+    time_bins: ${time_bins}
+    surface: True
+    path: /storage/datasets/nested_two_tx_old_team_32
+
+model:
+  class: models.SimpleHealpixTransformerBatchNormResidual
+  args:
+    nside: ${nside}
+    time_bins: ${time_bins}
+    output_size: 6
+    dropout: 0.1
+    
+tester:
+  class: testers.HEALPixTesterWithIndexes
+loss:
+  class: losses.ChamferLoss

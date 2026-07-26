@@ -1,0 +1,60 @@
+# Configuration for Sinkhorn loss with factorized center-distance predictions
+# Uses Sinkhorn for improved matching on directional + distance factorization
+
+epochs: 300
+batch_size: 128
+learning_rate: 0.0005
+checkpoint_frequency: 50
+early_stopping_patience: 15
+time_bins: 20
+project_name: MultiTxSinkhornFactorized
+normalization_factor: 1
+lr_scheduler: "cosine"
+dropout: 0.1
+nside: 8
+
+train_dataset:
+  class: datasets.PreprocessedHEALPixCenterDistanceDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_mixture_train_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: True
+    normalize: True
+
+test_dataset:
+  class: datasets.PreprocessedHEALPixCenterDistanceDataset
+  args:
+    path: /comp04-storage/efe-mantaroglu/nested_old_team_2_3_4_tx_8
+    normalization_factor: ${normalization_factor}
+    max_tx: 4
+    surface: False
+    augment: False
+    normalize: True
+
+model:
+  class: models.FullDETRHEALPixCenterDistance
+  args:
+    nside: 8
+    time_bins: 20
+    hidden_dim: 512
+    num_decoder_layers: 4
+    nhead: 8
+    dropout: 0.1
+
+# For factorized models, use specialized matched loss with Sinkhorn principles
+# (MatchedCenterThenDistanceLoss implements soft matching internally)
+loss:
+  class: losses.MatchedCenterThenDistanceLoss
+  args:
+    normalization_factor: ${normalization_factor}
+    center_weight: 10.0                 # Weight directional accuracy higher
+    distance_weight: 1.0
+    use_huber: False
+    huber_delta: 1.0
+
+tester:
+  class: testers.HEALPixCenterDistanceTester
+  args:
+    normalization_factor: ${normalization_factor}
