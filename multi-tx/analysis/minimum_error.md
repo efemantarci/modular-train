@@ -164,13 +164,43 @@ On real data the remaining 17% gap is within noise for 20 Tx and may partly come
 from simulator discretisation (fitted effective radius ≈ 5.06 µm,
 N_eff ≈ 9830). Calibrating r and N would remove that.
 
-## 5. Caveats
+## 5. Best error for ANY method: Bayes risk (`bayes_risk.py`)
 
-* The bound is for unbiased estimators. It is approached by the MLE here
-  because each Tx contributes thousands of hits. For nearly coincident
-  directions it is loose, and a biased estimator can do slightly better (MLE /
-  bound = 0.89 below 20°).
-* Assumes the number of Tx is known (as in both the paper and the 2-Tx DETR).
+The bound in §3 covers only unbiased estimators, and a neural net is biased.
+The quantity that covers every method is the Bayes risk under the dataset's own
+prior (d ~ U[5.3, 15] µm, directions uniform, as in `config.csv`). It is the
+smallest average error any estimator can reach. For each synthetic scene the
+exact posterior is sampled by importance sampling. The proposal is a
+multivariate t (ν = 6) centred at the MLE, with 1.5× the inverse FIM as its
+scale, in gnomonic tangent coordinates plus d. The likelihood is exact: the
+mixture term, the total count, and a Gaussian correction from the i.i.d.
+mixture to fixed N molecules per Tx. The Bayes estimate for relative error is
+the posterior-weighted geometric median. Its posterior expected loss, averaged
+over scenes, estimates the Bayes risk with no reference to the truth.
+
+| set | scenes | posterior exp. loss (= Bayes risk) | CRB on same scenes | Bayes est. realised | MLE realised | median ESS |
+|---|---|---|---|---|---|---|
+| random test scenes | 125 | 1.755% / 0.948° | 1.730% / 0.945° | 1.661% | 1.668% | 1880 / 3000 |
+| separation < 20° | 50 | 2.46% | 2.36% | 2.28% | 2.42% | 1550 |
+| separation < 5° | 2 | 6.2% | 6.0% | 6.1% | 7.3% | 160 |
+
+Per scene, (posterior expected loss)/(CRB) has median 0.999 and 5–95% range
+0.97–1.06. Paired difference: +0.028 ± 0.011 percentage points (MAPE) and
++0.005 ± 0.005° (angle). Rescaling the 2000-scene CRB mean by the ratio of sums
+(1.016) gives **Bayes risk ≈ 1.72% MAPE, ≈ 0.93° angle** on the paper's test
+distribution. The MLE reaches it: realised MLE − Bayes = 0.007 ± 0.014 points.
+Below about 5° of separation, the MLE loses roughly 1 point to the Bayes
+estimator.
+
+Why the bound is essentially exact here: each Tx gives 10³–10⁴ hits. The
+posterior is about 0.05 µm wide while the prior spans 9.7 µm, so the prior
+adds about 3×10⁻⁵ of the Fisher information (Van Trees). Bernstein–von Mises
+then makes the posterior Gaussian with the inverse FIM as covariance.
+
+## 6. Caveats
+
+* Assumes the number of Tx is known (as in both the paper and the 2-Tx DETR),
+  and that N, D, r and T are known exactly.
 * The count part gives the per-Tx counts for free, which keeps it a valid lower
   bound.
 * Same machinery extends to K Tx (mixture of K components) and to the 3/4-Tx
@@ -184,6 +214,8 @@ python crb_single.py                                     # single-Tx table
 python crb_mixture.py --scenes <split csv> --out crb.csv # 2-Tx bound per scene (~2 min / 2000 scenes)
 python mle.py --cache density_bank.npz                   # MLE on the 10 raw scenes
 python mle.py --cache density_bank.npz --synthetic 400 --scenes <split csv>
+python bayes_risk.py --cache density_bank.npz --scenes <split csv> --n_random 60   # ~30 s / scene
+python bayes_risk.py --cache density_bank.npz --n_random 0 --n_close 50         # separation < 20 deg
 ```
 
 `density_bank.npz` (~290 MB, built on first run in ~3 min) caches the exact
