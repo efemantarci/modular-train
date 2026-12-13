@@ -30,8 +30,7 @@ class sphericalConv(nn.Module):
         self.npix = hp.nside2npix(self.NSIDE)
         self.nest = nest
 
-        self.neighbours = torch.zeros(9 * self.npix, dtype=torch.long)
-        self.weight = torch.ones(9 * self.npix, dtype=torch.float32)
+        neighbour_index = torch.zeros(9 * self.npix, dtype=torch.long)
 
         self.conv = nn.Conv1d(in_channels, out_channels, kernel_size=9, stride=9, bias=bias)
 
@@ -42,9 +41,12 @@ class sphericalConv(nn.Module):
             ind = np.where(neighbours == -1)[0]
             neighbours[ind] = self.npix            
 
-            self.neighbours[9*i:9*i+9] = torch.tensor(neighbours)
+            neighbour_index[9*i:9*i+9] = torch.tensor(neighbours)
 
-        self.zeros = torch.zeros((1, 1, 1))
+        # Non-persistent buffer: moves to the GPU with the model (no host->device
+        # copy on every forward) and does not change the state_dict, so old
+        # checkpoints still load.
+        self.register_buffer("neighbours", neighbour_index, persistent=False)
 
         nn.init.kaiming_normal_(self.conv.weight)        
         if (bias):

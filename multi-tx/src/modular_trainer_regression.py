@@ -9,6 +9,7 @@ import hydra
 from omegaconf import DictConfig, OmegaConf
 from torch.utils.data import DataLoader
 import os
+import copy
 import matplotlib.pyplot as plt
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -23,6 +24,10 @@ def instantiate_class(dict_config):
     if args:
         return class_(**args)
     return class_()
+
+def use_amp(config):
+    """Mixed precision on CUDA unless the config sets amp: false."""
+    return device.type == "cuda" and bool(config.get("amp", True))
 
 def xavier_init(model):
     # Xavier initialization for weights
@@ -93,6 +98,11 @@ def model_pipeline(cfg: DictConfig):
             xavier_init(model)
         
         train(model, train_loader, val_loader, criterion, optimizer, scheduler, scaler, config, start_epoch)
+        # Evaluate the best-validation checkpoint, not the last epoch
+        if os.path.exists("ckpt_best.pth"):
+            best = torch.load("ckpt_best.pth", map_location=device)
+            model.load_state_dict(best["model_state_dict"])
+            print(f"Testing best checkpoint from epoch {best.get('epoch')} (val_loss={best.get('val_loss')})")
         test(model, test_loader, config)
 
     return model
@@ -114,9 +124,10 @@ def make(config):
         test.target_max = train_dataset.target_max
         test.target_range = train_dataset.target_range
         print("Set target normalization stats according to train")
-    train_loader = make_loader(train, batch_size=config.batch_size)
-    val_loader = make_loader(val, batch_size=config.batch_size)
-    test_loader = make_loader(test, batch_size=config.batch_size)
+    num_workers = config.get("num_workers", 4)
+    train_loader = make_loader(train, batch_size=config.batch_size, shuffle=True, num_workers=num_workers)
+    val_loader = make_loader(val, batch_size=config.batch_size, shuffle=False, num_workers=num_workers)
+    test_loader = make_loader(test, batch_size=config.batch_size, shuffle=False, num_workers=num_workers)
     # Make the model
     model = instantiate_class(config.model)
     model.to(device)
@@ -151,7 +162,7 @@ def make(config):
     else:
         # Fall back to your original scheduler
         scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=20, gamma=0.5)
-    scaler = amp.GradScaler()
+    scaler = amp.GradScaler("cuda", enabled=use_amp(config))
     return model, train_loader, val_loader, test_loader, criterion, optimizer, scheduler, scaler
 
 def get_data(dataset_config, train=True):
@@ -163,21 +174,35 @@ def get_data(dataset_config, train=True):
         print(f"Tiny dataset detected ({len(dataset)} samples). Using all samples for training and validation.")
         return dataset, dataset  # Use same data for train and val to enable overfitting
     else:
-        train_data,val_data = torch.utils.data.random_split(dataset, [int(0.9 * len(dataset)), len(dataset) - int(0.9 * len(dataset))])
+        # Fixed seed: the split must be the same when a run is resumed, otherwise
+        # validation samples leak into training across resumes.
+        generator = torch.Generator().manual_seed(int(dataset_config.get("split_seed", 42)))
+        n_train = int(0.9 * len(dataset))
+        train_data, val_data = torch.utils.data.random_split(
+            dataset, [n_train, len(dataset) - n_train], generator=generator)
+        # Validation must not be augmented: use an augmentation-free copy of the
+        # dataset with the same indices.
+        if getattr(dataset, "augment", False):
+            val_dataset = copy.copy(dataset)
+            val_dataset.augment = False
+            val_data = torch.utils.data.Subset(val_dataset, val_data.indices)
     return train_data, val_data
 
-def make_loader(dataset, batch_size):
+def make_loader(dataset, batch_size, shuffle=True, num_workers=4):
     loader = DataLoader(dataset=dataset,
                         batch_size=batch_size, 
-                        shuffle=True,
-                        num_workers=4,
-                        pin_memory=True,
-                        persistent_workers=True,
+                        shuffle=shuffle,
+                        num_workers=num_workers,
+                        pin_memory=torch.cuda.is_available(),
+                        persistent_workers=num_workers > 0,
                         )
     return loader
     
 def train(model, train_loader, val_loader, criterion, optimizer, scheduler, scaler, config, start_epoch):
-    wandb.watch(model, criterion, log="all", log_freq=10)
+    # Parameter+gradient histograms every 10 steps are costly; configurable now.
+    watch_log = config.get("wandb_watch", "all")
+    if watch_log:
+        wandb.watch(model, criterion, log=watch_log, log_freq=config.get("wandb_watch_freq", 100))
     example_counter = start_epoch * len(train_loader.dataset)
     batch_counter = start_epoch * len(train_loader)  # Approximate batch counter
     best_val_loss = float('inf')  # Track best validation loss
@@ -355,8 +380,10 @@ def validate(model, val_loader, config):
                             metric_accumulators["confidence_accuracy"] = 0.0
                         metric_accumulators["confidence_accuracy"] += confidence_accuracy
 
-                # Handle MAPE scalar (from other testers)
-                elif not isinstance(extra_data, dict):
+                # Handle MAPE scalar (from other testers). This used to be an
+                # `elif` of the confidence block above, so it never ran for
+                # testers that also return a per-tx list.
+                if extra_data is not None and not isinstance(extra_data, (dict, list)):
                     if "mape" not in metric_accumulators:
                         metric_accumulators["mape"] = 0.0
                     metric_accumulators["mape"] += extra_data
@@ -467,45 +494,30 @@ def validate(model, val_loader, config):
 
 
 def train_batch(data, targets, model, optimizer, criterion, scaler, config):
-    data, targets = data.to(device), targets.to(device)
+    data = data.to(device, non_blocking=True)
+    targets = targets.to(device, non_blocking=True)
 
-        # Check input data for NaN/Inf
-    if torch.isnan(data).any() or torch.isinf(data).any():
-        print("Warning: NaN/Inf detected in input data")
-        return torch.tensor(0.0, device=device, requires_grad=True)
-
-    if torch.isnan(targets).any() or torch.isinf(targets).any():
-        print("Warning: NaN/Inf detected in targets")
-        return torch.tensor(0.0, device=device, requires_grad=True)
-    # Forward pass ➡
-    with amp.autocast("cuda"):
+    # One forward pass. The old version ran the model twice per batch (once
+    # under autocast, result discarded, then again in fp32) and never used the
+    # GradScaler, so it paid for both passes and got no mixed precision.
+    with amp.autocast(device.type, enabled=use_amp(config)):
         outputs = model(data)
-        loss = criterion(outputs, targets)
-        if torch.isnan(loss) or torch.isinf(loss):
-            print(f"Warning: Invalid loss detected: {loss}")
-            print(f"Outputs: {outputs}")
-            print(f"Targets: {targets}")
-            return torch.tensor(0.0, device=device, requires_grad=True)
-    outputs = model(data)
-    loss = criterion(outputs, targets)
-    if torch.isnan(loss) or torch.isinf(loss):
+    # Loss in fp32 for stability
+    loss = criterion(outputs.float(), targets.float())
+    if not torch.isfinite(loss):
         print(f"Warning: Invalid loss detected: {loss}")
-        print(f"Outputs: {outputs}")
-        print(f"Targets: {targets}")
-        return torch.tensor(0.0, device=device, requires_grad=True)
-    # Backward pass ⬅
-    optimizer.zero_grad()
-    loss.backward()
-    # Gradient clipping
+        return loss.detach()
+
+    optimizer.zero_grad(set_to_none=True)
+    scaler.scale(loss).backward()
+    # Unscale before clipping so the clip threshold is in real gradient units
+    scaler.unscale_(optimizer)
     grad_norm = config.get("gradient_clip_norm", 1.0)
     torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=grad_norm)
-    optimizer.step()
-    # scaler.scale(loss).backward()
+    scaler.step(optimizer)
+    scaler.update()
 
-    # scaler.step(optimizer)
-    # scaler.update()
-
-    return loss
+    return loss.detach()
 
 def train_log(loss, example_counter, epoch):
     wandb.log({"epoch": epoch, "loss": loss}, step=example_counter)

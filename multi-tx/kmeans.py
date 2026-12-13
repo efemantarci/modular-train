@@ -57,9 +57,11 @@ class PointCloudDataset(Dataset):
             values = df.values
             data = torch.tensor(values[:, :3], dtype=torch.float32)
             
-            # Hit Counts (Index 3 is tx_index)
-            if values.shape[1] > 3:
-                tx_indices = values[:, 3].astype(int)
+            # Hit counts per transmitter. Raw CSV columns are x,y,z,time,tx_index:
+            # column 3 is the hit time, not the transmitter index (the old code
+            # read column 3, so counts[0] was the total and counts[1] ~ 0).
+            if "tx_index" in df.columns or values.shape[1] > 4:
+                tx_indices = (df["tx_index"].values if "tx_index" in df.columns else values[:, 4]).astype(int)
                 counts = torch.tensor([np.sum(tx_indices == 0), np.sum(tx_indices == 1)], dtype=torch.float32)
             else:
                 counts = torch.tensor([0.0, 0.0], dtype=torch.float32)

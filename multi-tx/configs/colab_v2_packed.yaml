@@ -1,0 +1,64 @@
+# Retrain of the best 2-Tx model (TemporalDETRHEALPix_v2, W&B run k1nz7ccj)
+# with the fixed pipeline, for a single Colab GPU.
+#
+# 1) Pack the data once (see src/pack_healpix_dataset.py), e.g.
+#      python src/pack_healpix_dataset.py <soft_uniform_train_8> /content/train_packed --max_tx 2
+#      python src/pack_healpix_dataset.py <soft_uniform_test_8>  /content/test_packed  --max_tx 2
+# 2) cd src && python modular_trainer_regression.py --config-name colab_v2_packed
+#
+# Differences vs. k1nz7ccj: one forward pass + real AMP, nest-aware flips,
+# unaugmented and seeded validation split, best checkpoint is tested,
+# cosine schedule with a fixed number of epochs (predictable runtime).
+epochs: 100
+batch_size: 128
+learning_rate: 0.0005
+lr_scheduler: "cosine"
+checkpoint_frequency: 10
+early_stopping_patience: 0     # 0 = off (cosine schedule decides the length)
+time_bins: 20
+project_name: TwoTxDirect
+normalization_factor: 1
+amp: true
+num_workers: 2                 # Colab VMs have 2 vCPUs
+wandb_watch: false             # parameter/gradient histograms off (cost)
+nside: 8
+
+train_dataset:
+  class: datasets.PackedHEALPixDataset
+  args:
+    path: /content/train_packed
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: True
+    max_tx: 2
+    in_memory: True
+
+test_dataset:
+  class: datasets.PackedHEALPixDataset
+  args:
+    path: /content/test_packed
+    normalization_factor: ${normalization_factor}
+    surface: False
+    augment: False
+    max_tx: 2
+    in_memory: True
+
+model:
+  class: models.TemporalDETRHEALPix_v2
+  args:
+    nside: 8
+    time_bins: 20
+    num_queries: 2
+    values_per_query: 3
+    hidden_dim: 256
+    num_encoder_layers: 2
+    num_decoder_layers: 2
+    nhead: 8
+    dropout: 0.1
+    normalize_to_sphere: false
+
+loss:
+  class: losses.ChamferLoss
+
+tester:
+  class: testers.HEALPixTesterWithIndexes

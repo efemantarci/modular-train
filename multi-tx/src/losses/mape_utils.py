@@ -107,3 +107,35 @@ def compute_mape_batch(predictions, targets, n_transmitters):
         mape_per_tx.append(mape_tx)
 
     return overall_mape, mape_per_tx
+
+
+def compute_matched_mape(predicted_centers, real_centers, zero_threshold=1e-6):
+    """
+    MAPE for variable-count samples: zero-padded targets are dropped, the
+    remaining targets are matched to predictions with the Hungarian algorithm,
+    and the error is measured on the matched pairs only.
+
+    A target whose matched prediction was zeroed (e.g. by a confidence
+    threshold) contributes |0 - t| / |t| = 100%, so missed transmitters are
+    penalised instead of silently ignored.
+
+    Returns:
+        (overall_mape, per_target_mapes): overall MAPE in percent (nan if the
+        sample has no real targets) and a list of per-target MAPEs ordered by
+        target index.
+    """
+    from scipy.optimize import linear_sum_assignment
+
+    real_mask = torch.linalg.norm(real_centers, dim=-1) > zero_threshold
+    targets = real_centers[real_mask]
+    if targets.shape[0] == 0:
+        return float("nan"), []
+    cost = torch.cdist(predicted_centers.float(), targets.float(), p=2)
+    row_ind, col_ind = linear_sum_assignment(cost.detach().cpu().numpy())
+    per_target = [float("nan")] * targets.shape[0]
+    for r, c in zip(row_ind, col_ind):
+        err = torch.linalg.norm(predicted_centers[r] - targets[c])
+        per_target[c] = (err / torch.linalg.norm(targets[c])).item() * 100.0
+    # Targets left unmatched (fewer predictions than targets) count as 100% error
+    per_target = [100.0 if v != v else v for v in per_target]
+    return sum(per_target) / len(per_target), per_target

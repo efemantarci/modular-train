@@ -1,6 +1,6 @@
 import torch
 from losses import match_points, MatchedDistance
-from losses.mape_utils import compute_mape
+from losses.mape_utils import compute_mape, compute_matched_mape
 from scipy.optimize import linear_sum_assignment
 
 
@@ -172,7 +172,10 @@ class DynamicTransmitterTesterWithClass():
             predicted_centers = prediction_xyz.view(-1, 3)
 
             # Calculate MAPE
-            mape = compute_mape(predicted_centers, real_centers)
+            # Matched, padding-free MAPE (the old unmatched version divided by
+            # zero-padded targets and blew up to ~1e9)
+            mape, mape_per_target = compute_matched_mape(
+                predicted_centers, real_centers, self.zero_threshold)
             all_mapes.append(mape)
 
             # Track MAPE by transmitter count
@@ -187,13 +190,8 @@ class DynamicTransmitterTesterWithClass():
             matched_targets = real_centers[col_ind]
 
             # Per-transmitter MAPE
-            for tx_idx in range(min(4, real_centers.shape[0])):
-                if tx_idx < real_centers.shape[0]:
-                    mape_tx = compute_mape(
-                        predicted_centers[tx_idx:tx_idx+1],
-                        real_centers[tx_idx:tx_idx+1]
-                    )
-                    all_mapes_per_tx[tx_idx].append(mape_tx)
+            for tx_idx, mape_tx in enumerate(mape_per_target[:4]):
+                all_mapes_per_tx[tx_idx].append(mape_tx)
 
             # Calculate class accuracy
             max_tx = prediction.shape[0] // 5
