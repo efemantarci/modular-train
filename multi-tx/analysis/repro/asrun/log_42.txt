@@ -1,0 +1,62 @@
+Detected K = 2 clusters per scene.
+Built 10000 training rows with K=2.
+Saved train/val/test split info to train_val_test_split_2Tx.csv
+Epoch   0 | Train 1.002237 | Val 0.797174
+Epoch  50 | Train 0.018968 | Val 0.015240
+Epoch 100 | Train 0.011604 | Val 0.009103
+Epoch 150 | Train 0.008351 | Val 0.006313
+Epoch 200 | Train 0.006248 | Val 0.004515
+Epoch 250 | Train 0.005183 | Val 0.003790
+Epoch 300 | Train 0.004545 | Val 0.003513
+Epoch 350 | Train 0.004083 | Val 0.003207
+Epoch 400 | Train 0.003601 | Val 0.003040
+Epoch 450 | Train 0.003391 | Val 0.002945
+Epoch 500 | Train 0.003158 | Val 0.002829
+Epoch 550 | Train 0.002932 | Val 0.002776
+Epoch 600 | Train 0.002926 | Val 0.002813
+Epoch 650 | Train 0.002611 | Val 0.002639
+Epoch 700 | Train 0.002507 | Val 0.002723
+Epoch 750 | Train 0.002394 | Val 0.002624
+Epoch 800 | Train 0.002320 | Val 0.002576
+Epoch 850 | Train 0.002339 | Val 0.002760
+Epoch 900 | Train 0.002261 | Val 0.002654
+Epoch 950 | Train 0.002129 | Val 0.002569
+
+=== Angle Error Results (degrees) ===
+TX0 — RAW mean: 7.079, ANN mean: 1.957
+TX1 — RAW mean: 6.997, ANN mean: 1.941
+Overall RAW: 7.038, ANN: 1.949
+Detected K = 2 clusters per scene (using modal count).
+Built 10000 training rows with K=2.
+Reused split — train N=8000, val N=2000, test N=2000
+Epoch   0 | Train 0.055969 | Val 0.026103 | LR 1.00e-03
+Epoch  50 | Train 0.013200 | Val 0.014688 | LR 1.00e-03
+Epoch 100 | Train 0.007020 | Val 0.011630 | LR 1.00e-03
+Epoch 150 | Train 0.004493 | Val 0.010419 | LR 5.00e-04
+Epoch 200 | Train 0.001265 | Val 0.011298 | LR 2.50e-04
+Early stopping at epoch 243
+RMSE TX0 — ANN: 339.8580   RAW: 670.7736   Δ=330.9157
+RMSE TX1 — ANN: 339.9975   RAW: 670.7736   Δ=330.7761
+RMSE Overall — ANN: 339.9277   RAW: 670.7736   Δ=330.8459
+Best Val Loss (scaled SmoothL1): 0.009436
+MAPE TX0 — ANN: 3.07%
+MAPE TX1 — ANN: 3.31%
+MAPE Overall — ANN: 3.19%
+Detected K = 2 clusters per scene.
+Prepared 10000 scenes (pre-split).
+Using TEST set only — scenes: 2000
+Step 1 — RAW | RMSE: 1.213374 | MAPE: 12.861% | matches: 4000 | skipped scenes: 0
+Step 2 — Models found | size: ['size_v1'] | angle: ['angle_v1']
+Step 3 — Predictions obtained.
+Step 4 — SIZE-ONLY[size_v1] | RMSE: 1.175606 | MAPE: 12.406% | matches: 4000 | skipped scenes: 0
+Step 4 — ANGLE-ONLY[angle_v1] | RMSE: 0.443479 | MAPE: 5.066% | matches: 4000 | skipped scenes: 0
+Step 4 — ANGLE+SIZE[angle_v1×size_v1] | RMSE: 0.353396 | MAPE: 3.906% | matches: 4000 | skipped scenes: 0
+
+=== Summary (TEST only) ===
+   variant              model     rmse      mape  matches
+ANGLE+SIZE angle_v1 × size_v1 0.353396  3.906296     4000
+ANGLE-ONLY           angle_v1 0.443479  5.066039     4000
+       RAW                    1.213374 12.860955     4000
+ SIZE-ONLY            size_v1 1.175606 12.406132     4000
+
+Saved: inversion_comparison_step_by_step_2Tx_TEST.csv
