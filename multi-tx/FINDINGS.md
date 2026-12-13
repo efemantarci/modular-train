@@ -106,15 +106,21 @@ Checked and **not** a problem
 * Raw hits vs. diffusion theory: counts match F_hit (fitted N ≈ 9828, r ≈ 5.06),
   hit-time distributions pass KS tests except a slight deviation for very close Tx.
 
-## 4. Where the error comes from
+## 4. Where the error comes from, and the floor
 
-With the true hit→Tx labels (oracle separation):
-* distance from counts alone: 0.56% mean error (binomial limit 0.56%);
-* direction from the mean hit direction: ~1.0° (10 raw scenes).
+Full derivation in `analysis/minimum_error.md`. The exact hitting density of a
+point source on an absorbing sphere (Laplace-domain Legendre series, validated
+against the raw simulator hits) gives the Cramér–Rao bound:
 
-So perfect separation would give ≈2% MAPE; both methods are at ≈4%, and the
-excess is direction error when the two hit clouds overlap. See
-`analysis/minimum_error.md` for the Cramér–Rao analysis.
+* 2 Tx, unlabeled hits, paper's 2000 test scenes: **1.70% MAPE / 0.93°** is
+  the floor (1.35% / 0.72° if every hit's source were known).
+* A physics maximum-likelihood estimator (no training, ~0.35 s/scene) reaches
+  it: 1.76% / 0.93° on 400 synthetic test scenes, 1.93% / 1.05° on the 10 real
+  raw scenes (bound for those: 1.65% / 0.90°).
+* The DETR (4.34%) and the paper (3.97%) are ≈2.5× above the floor; the DETR is
+  14× above it for Tx at 5–7 µm (absolute-µm loss).
+* The DETR input (HEALPix nside=8 × 20 bins, 0.5 s) keeps almost all the
+  information: it is not the bottleneck.
 
 ## 5. Related: arXiv 2609.12089
 
@@ -123,8 +129,8 @@ Detection" (Bastug, Ozbey, Yilmaz, Sep 2026). Single Tx at a known position,
 detection (BCSK), not localization: the angular hit density around the Tx
 direction per time bin is a Legendre series in cos θ; used in LRT / Viterbi
 detectors; beats count-only detection. Lists multi-Tx localization as future
-work. Its density is exactly the per-Tx likelihood needed for a maximum-likelihood
-(EM) multi-Tx localizer.
+work. Its density is the per-Tx likelihood needed for a maximum-likelihood multi-Tx
+localizer; `analysis/` uses the exact (analytic) version of that density.
 
 ## 6. Verification of the fixes (CPU)
 
